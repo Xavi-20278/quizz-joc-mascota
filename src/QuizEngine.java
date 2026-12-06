@@ -2,18 +2,21 @@ import java.util.ArrayList;
 import java.util.Scanner;
 
 public class QuizEngine {
-    // Mensajes finales configurables (fáciles de modificar en el futuro)
+    // Mensajes finales configurables
     private static final String MSG_0_33 = "¡Ánimo! Todavía tienes mucho que aprender sobre el cuidado y adopción responsable de mascotas.";
     private static final String MSG_34_66 = "¡Buen intento! Vas por buen camino, pero aún puedes mejorar tus conocimientos sobre mascotas.";
     private static final String MSG_67_99 = "¡Muy bien! Demuestras un gran compromiso y conocimiento sobre el bienestar animal.";
     private static final String MSG_100 = "¡Perfecto! Eres todo un experto en tenencia responsable y adopción de mascotas.";
+
+    // Reglas de expansiones
+    private static final int MAX_CONSECUTIVE_FAILS = 3;
+    private static final int STREAK_FOR_BONUS = 3;
 
     private QuestionBank questionBank;
     private ArrayList<GameRecord> gameHistory;
     private Scanner scanner;
 
     public QuizEngine() {
-        // Carga la matriz estática de preguntas al iniciar el sistema
         this.questionBank = new QuestionBank();
         this.gameHistory = new ArrayList<>();
         this.scanner = new Scanner(System.in);
@@ -28,19 +31,17 @@ public class QuizEngine {
             playerName = scanner.nextLine().trim();
         }
 
-        // Selección de categoría (Salud o Adopción)
         String category = selectCategory();
-
-        // Selección de cantidad de preguntas (entre 5 y 20)
         int numQuestions = selectQuestionAmount();
-
-        // Obtener preguntas aleatorias sin repetir
         Question[] selectedQuestions = questionBank.getRandomQuestions(category, numQuestions);
 
         int correctCount = 0;
         int incorrectCount = 0;
+        int consecutiveFails = 0;
+        int currentStreak = 0;
+        int bonusPoints = 0;
+        boolean gameOverByFails = false;
 
-        // Bucle principal de preguntas
         for (int i = 0; i < selectedQuestions.length; i++) {
             Question current = selectedQuestions[i];
             System.out.println("\nPregunta " + (i + 1) + " de " + selectedQuestions.length + " [" + current.getCategory() + "]:");
@@ -52,38 +53,99 @@ public class QuizEngine {
             }
 
             char userChoice = readValidAnswer();
-            boolean isHit = false;
-            String correctAnswerText = "";
-
-            for (Answer ans : options) {
-                if (ans.isCorrect()) {
-                    correctAnswerText = ans.getLabel() + ") " + ans.getText();
-                    if (ans.getLabel() == userChoice) {
-                        isHit = true;
-                    }
-                }
-            }
+            boolean isHit = checkAnswer(current, userChoice);
+            String correctAnswerText = getCorrectAnswerText(current);
 
             if (isHit) {
                 correctCount++;
-                System.out.println("¡Correcto!");
+                consecutiveFails = 0; // Reinicia contador de fallos seguidos
+                currentStreak++;      // Aumenta racha de aciertos
+                System.out.println("¡Correcto! (Racha actual: " + currentStreak + ")");
+
+                if (currentStreak % STREAK_FOR_BONUS == 0) {
+                    bonusPoints++;
+                    System.out.println("¡BONUS POR RACHA! Has encadenado " + STREAK_FOR_BONUS + " aciertos seguidos (+1 punto extra).");
+                }
             } else {
                 incorrectCount++;
+                consecutiveFails++;
+                currentStreak = 0;    // Reinicia la racha de aciertos
                 System.out.println("Incorrecto. La respuesta correcta era: " + correctAnswerText);
+                System.out.println("Fallos seguidos: " + consecutiveFails + "/" + MAX_CONSECUTIVE_FAILS);
+
+                if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
+                    gameOverByFails = true;
+                    System.out.println("\n*** GAME OVER: Has cometido " + MAX_CONSECUTIVE_FAILS + " fallos seguidos. La partida termina aquí. ***");
+                    break;
+                }
             }
         }
 
-        // Cálculo de porcentaje con 2 decimales
-        double percentage = ((double) correctCount / selectedQuestions.length) * 100.0;
+        // Cálculo de porcentaje sobre el total de preguntas configuradas en la partida
+        double percentage = calculatePercentage(correctCount, selectedQuestions.length);
+        int totalScore = correctCount + bonusPoints;
 
         System.out.println("\n=== RESULTADOS DE LA PARTIDA ===");
+        if (gameOverByFails) {
+            System.out.println("Estado: Partida interrumpida por 3 fallos consecutivos.");
+        }
         System.out.println("Respuestas correctas: " + correctCount);
         System.out.println("Respuestas incorrectas: " + incorrectCount);
+        System.out.println("Puntos extra por racha: +" + bonusPoints + " (Puntuación total: " + totalScore + ")");
         System.out.printf("Porcentaje de aciertos: %.2f%%\n", percentage);
         System.out.println(getFeedbackMessage(percentage));
 
         // Guardar partida en el ArrayList
         gameHistory.add(new GameRecord(playerName, correctCount, incorrectCount));
+    }
+
+    // Métodos públicos auxiliares (útiles también para las pruebas unitarias JUnit)
+    public boolean checkAnswer(Question question, char userChoice) {
+        char normalized = Character.toUpperCase(userChoice);
+        for (Answer ans : question.getAnswers()) {
+            if (ans.isCorrect() && ans.getLabel() == normalized) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public double calculatePercentage(int correctCount, int totalQuestions) {
+        if (totalQuestions <= 0) {
+            return 0.0;
+        }
+        return ((double) correctCount / totalQuestions) * 100.0;
+    }
+
+    public String getFeedbackMessage(double percentage) {
+        if (percentage == 100.0) {
+            return MSG_100;
+        } else if (percentage >= 67.0) {
+            return MSG_67_99;
+        } else if (percentage >= 34.0) {
+            return MSG_34_66;
+        } else {
+            return MSG_0_33;
+        }
+    }
+
+    public boolean isValidQuestionAmount(int amount) {
+        return amount >= 5 && amount <= 20;
+    }
+
+    public boolean isValidAnswerOption(String input) {
+        if (input == null) return false;
+        String clean = input.trim().toUpperCase();
+        return clean.length() == 1 && (clean.charAt(0) == 'A' || clean.charAt(0) == 'B' || clean.charAt(0) == 'C');
+    }
+
+    private String getCorrectAnswerText(Question question) {
+        for (Answer ans : question.getAnswers()) {
+            if (ans.isCorrect()) {
+                return ans.getLabel() + ") " + ans.getText();
+            }
+        }
+        return "";
     }
 
     private String selectCategory() {
@@ -110,7 +172,7 @@ public class QuizEngine {
             String input = scanner.nextLine().trim();
             try {
                 int amount = Integer.parseInt(input);
-                if (amount >= 5 && amount <= 20) {
+                if (isValidQuestionAmount(amount)) {
                     return amount;
                 } else {
                     System.out.println("Error: Debes introducir un número entre 5 y 20.");
@@ -124,23 +186,11 @@ public class QuizEngine {
     private char readValidAnswer() {
         while (true) {
             System.out.print("Tu respuesta (A, B o C): ");
-            String input = scanner.nextLine().trim().toUpperCase();
-            if (input.length() == 1 && (input.charAt(0) == 'A' || input.charAt(0) == 'B' || input.charAt(0) == 'C')) {
-                return input.charAt(0);
+            String input = scanner.nextLine();
+            if (isValidAnswerOption(input)) {
+                return input.trim().toUpperCase().charAt(0);
             }
             System.out.println("Error: Entrada no válida. Solo se permite A, B o C.");
-        }
-    }
-
-    private String getFeedbackMessage(double percentage) {
-        if (percentage == 100.0) {
-            return MSG_100;
-        } else if (percentage >= 67.0) {
-            return MSG_67_99;
-        } else if (percentage >= 34.0) {
-            return MSG_34_66;
-        } else {
-            return MSG_0_33;
         }
     }
 
@@ -167,4 +217,3 @@ public class QuizEngine {
         System.out.println("¡Gracias por jugar!");
     }
 }
-
